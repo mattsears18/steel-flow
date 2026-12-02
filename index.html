@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#15171a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Steel Flow" />
+    <meta name="description" content="A 3D simulator of structural steel fabrication, shipping and erection. Find the bottleneck between the mill order and top-out." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <link rel="icon" type="image/png" href="./icon-192.png" />
+    <title>Steel Flow — fabricate, ship, erect</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <h1>Steel Flow</h1>
+        <p class="tag">Mill stock → shop → yard → trucks → jobsite → top-out. Where does the steel wait?</p>
+      </header>
+      <div id="stage">
+        <canvas id="view" aria-label="Steel fabrication and erection simulation"></canvas>
+        <div id="hud" aria-live="off">
+          <span id="hud-clock">Mon 06:00</span>
+          <span id="hud-day">Day 1</span>
+          <span id="hud-shop">Shop: 1st shift</span>
+          <span id="hud-field">Field: off</span>
+          <span id="hud-weather">☀ Dry</span>
+          <span id="hud-prog">0/0 erected</span>
+        </div>
+        <div id="view-ctl">
+          <button type="button" data-cam="overview" title="Whole site">Overview</button>
+          <button type="button" data-cam="shop" title="Fab shop">Shop</button>
+          <button type="button" data-cam="yard" title="Yard and truck loading">Yard</button>
+          <button type="button" data-cam="jobsite" title="Jobsite">Jobsite</button>
+          <button type="button" id="view-fs" title="Full screen">Full screen</button>
+        </div>
+        <div id="cam-help">Drag: orbit · Right-drag: pan · Wheel: zoom · Click a piece for its mark</div>
+        <div id="piece" hidden>
+          <button type="button" id="piece-close" aria-label="Close">×</button>
+          <div id="piece-body"></div>
+        </div>
+        <div id="webgl-fail" hidden>WebGL isn't available in this browser, so the 3D view can't start.</div>
+        <div id="score-overlay" hidden>
+          <div class="score-card" role="dialog" aria-modal="true" aria-labelledby="score-title">
+            <div class="score-title" id="score-title">Week 1 score card</div>
+            <div class="score-headline" id="score-headline"></div>
+            <dl id="score-list"></dl>
+            <p class="score-note" id="score-note"></p>
+            <div class="score-actions">
+              <button type="button" id="score-close" class="primary">Back to the job</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <aside id="panel" data-sheet="collapsed">
+        <div id="sheet-chrome">
+          <button type="button" id="sheet-handle" aria-expanded="false" aria-controls="sheet-body" title="Open or close the menu">
+            <span class="grabber" aria-hidden="true"></span>
+            <span class="sheet-handle-label">Menu</span>
+          </button>
+          <div id="sheet-summary">
+            <span id="sheet-clock">Mon 06:00</span>
+            <span id="sheet-status">Shop on</span>
+            <span id="sheet-prog">0 erected</span>
+          </div>
+          <div class="seg" role="group" aria-label="Mode">
+            <button type="button" id="mode-sandbox" class="active">Sandbox</button>
+            <button type="button" id="mode-planner">Planner</button>
+          </div>
+        </div>
+
+        <div id="sheet-body">
+          <div class="actions" id="actions-sandbox">
+            <button type="button" id="play" class="primary">Pause</button>
+            <button type="button" id="reset">Restart job</button>
+          </div>
+          <div class="actions" id="actions-planner" hidden>
+            <button type="button" id="run-week" class="primary">Run 1 week</button>
+            <button type="button" id="run-top">Run to top-out</button>
+          </div>
+          <label class="ctrl" id="speed-wrap">
+            <span class="name">Speed</span>
+            <span class="val" id="val-speed">1 h/s</span>
+            <input id="speed" type="range" min="0" max="8" step="1" value="3" />
+          </label>
+          <div class="progress" id="run-progress" hidden><i id="run-bar"></i></div>
+
+          <div id="sheet-extra">
+            <details class="howto">
+              <summary>How it works</summary>
+              <p>
+                A parametric steel frame is detailed into piece marks with AISC shapes, lengths and weights.
+                Every piece leaves the <b>raw yard</b> in erection order, goes through the <b>band saw</b> and
+                <b>drill &amp; cope line</b> on roller conveyor, then (columns and girders) the shop
+                <b>bridge crane</b> carries it to <b>fit-up</b> and the <b>weld bay</b>. Forklifts take finished
+                pieces to the yard and load 48,000 lb flatbeds. Trucks drive a time-compressed road to the jobsite,
+                a telehandler unloads to laydown, and the crane sets columns, then girders and beams bay by bay,
+                inside its load chart. Upper column tiers wait for the floor below to be bolted up.
+                The orange-red ground glow is where steel or people sat waiting.
+              </p>
+            </details>
+
+            <p class="section-label">Live</p>
+            <div class="chart">
+              <div class="chart-head"><span>WIP by stage</span><span id="wip-legend" class="mini-legend"></span></div>
+              <canvas id="chart-wip"></canvas>
+            </div>
+            <div class="chart">
+              <div class="chart-head"><span>Erection crane utilization</span><b id="crane-util">—</b></div>
+              <canvas id="chart-crane"></canvas>
+            </div>
+            <div class="chart">
+              <div class="chart-head"><span>Truck trips · bar = load %</span><b id="truck-trips">0</b></div>
+              <canvas id="chart-trips"></canvas>
+            </div>
+
+            <p class="section-label">Bottlenecks</p>
+            <table class="stations" id="stations">
+              <thead><tr><th>Resource</th><th>Crew</th><th>Queue</th><th>Busy</th></tr></thead>
+              <tbody></tbody>
+            </table>
+
+            <p class="section-label">Plan</p>
+            <p class="hint">Changes restart the job.</p>
+            <div class="grid2">
+              <label class="ctrl"><span class="name">Saw operators</span><span class="val" id="val-crew-saw"></span><input id="crew-saw" type="range" min="1" max="2" step="1" value="1" /></label>
+              <label class="ctrl"><span class="name">Drill line operators</span><span class="val" id="val-crew-drill"></span><input id="crew-drill" type="range" min="1" max="2" step="1" value="1" /></label>
+              <label class="ctrl"><span class="name">Fitters</span><span class="val" id="val-crew-fitup"></span><input id="crew-fitup" type="range" min="1" max="4" step="1" value="2" /></label>
+              <label class="ctrl"><span class="name">Welders</span><span class="val" id="val-crew-weld"></span><input id="crew-weld" type="range" min="1" max="6" step="1" value="3" /></label>
+              <label class="ctrl"><span class="name">Yard forklifts</span><span class="val" id="val-forklifts"></span><input id="forklifts" type="range" min="1" max="4" step="1" value="2" /></label>
+              <label class="ctrl"><span class="name">Trucks</span><span class="val" id="val-trucks"></span><input id="trucks" type="range" min="1" max="6" step="1" value="2" /></label>
+              <label class="ctrl"><span class="name">Connectors</span><span class="val" id="val-connectors"></span><input id="connectors" type="range" min="2" max="4" step="1" value="2" /></label>
+              <label class="ctrl"><span class="name">Bolt-up crew</span><span class="val" id="val-bolters"></span><input id="bolters" type="range" min="1" max="6" step="1" value="2" /></label>
+            </div>
+            <div class="row-label">Shop shifts</div>
+            <div class="seg seg3" role="group" aria-label="Shop shifts">
+              <button type="button" data-shifts="1" class="active">1 shift</button>
+              <button type="button" data-shifts="2">2 shifts</button>
+              <button type="button" data-shifts="3">24 h</button>
+            </div>
+            <div class="row-label">Erection crane</div>
+            <select id="crane">
+              <option value="rt40">40-ton rough-terrain · $1,650/day</option>
+              <option value="rt60" selected>60-ton rough-terrain · $2,100/day</option>
+              <option value="at90">90-ton all-terrain · $3,200/day</option>
+            </select>
+            <div class="row-label">Ship sequence</div>
+            <div class="seg" role="group" aria-label="Ship sequence">
+              <button type="button" data-ship="erection" class="active">By erection sequence</button>
+              <button type="button" data-ship="fifo">FIFO off the line</button>
+            </div>
+            <div class="row-label">Shop release</div>
+            <div class="seg" role="group" aria-label="Shop release">
+              <button type="button" data-shopseq="erection" class="active">By erection sequence</button>
+              <button type="button" data-shopseq="batch">Batched by piece type</button>
+            </div>
+
+            <p class="section-label">Disruptions</p>
+            <label class="check"><input id="dis-rain" type="checkbox" /> Rain stops erection and bolt-up</label>
+            <label class="check"><input id="dis-misfab" type="checkbox" /> Mis-fabs: QC sends ~7% back to rework</label>
+            <label class="check"><input id="dis-weigh" type="checkbox" /> Weigh-station holds (35% of trips)</label>
+
+            <p class="section-label">Building</p>
+            <div class="grid2">
+              <label class="ctrl"><span class="name">Bays in x</span><span class="val" id="val-bays-x"></span><input id="bays-x" type="range" min="1" max="6" step="1" value="3" /></label>
+              <label class="ctrl"><span class="name">Bays in y</span><span class="val" id="val-bays-y"></span><input id="bays-y" type="range" min="1" max="4" step="1" value="2" /></label>
+              <label class="ctrl"><span class="name">Span x</span><span class="val" id="val-span-x"></span><input id="span-x" type="range" min="20" max="40" step="1" value="30" /></label>
+              <label class="ctrl"><span class="name">Span y</span><span class="val" id="val-span-y"></span><input id="span-y" type="range" min="20" max="40" step="1" value="30" /></label>
+              <label class="ctrl"><span class="name">Levels</span><span class="val" id="val-levels"></span><input id="levels" type="range" min="1" max="8" step="1" value="3" /></label>
+              <label class="ctrl"><span class="name">Story height</span><span class="val" id="val-story"></span><input id="story" type="range" min="12" max="18" step="1" value="14" /></label>
+            </div>
+            <div class="seed-row">
+              <input id="seed" type="text" spellcheck="false" aria-label="Seed" />
+              <button type="button" id="new-seed">New seed</button>
+            </div>
+            <p class="hint" id="frame-summary"></p>
+
+            <p class="section-label">View</p>
+            <label class="check"><input id="show-heat" type="checkbox" checked /> Waiting heat map</label>
+            <label class="check"><input id="show-labels" type="checkbox" checked /> Labels</label>
+            <label class="check"><input id="ff-off" type="checkbox" checked /> Fast-forward nights and weekends</label>
+            <div class="legend" id="status-legend" aria-label="Piece status colors"></div>
+
+            <p class="section-label">Log</p>
+            <ol id="log"></ol>
+
+            <div class="stats" id="stats">
+              <div>Sim <b id="stat-t">0</b></div>
+              <div>Pieces <b id="stat-n">0</b></div>
+              <div>Step <b id="stat-step">0</b></div>
+              <div>FPS <b id="stat-fps">0</b></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <div id="play-gate" hidden>
+        <div class="gate-card">
+          <h2>Steel Flow</h2>
+          <div class="share-illo" hidden aria-hidden="true">
+            <svg viewBox="0 0 52 68" fill="none">
+              <path d="M26 6v34" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>
+              <path d="M16 18L26 6l10 12" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M12 28.5H8a4 4 0 0 0-4 4v25a4 4 0 0 0 4 4h36a4 4 0 0 0 4-4v-25a4 4 0 0 0-4-4h-4" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <p id="gate-copy">The site is best in landscape, filling the screen.</p>
+          <button type="button" id="play-fs" class="primary">Tap to play full screen</button>
+          <button type="button" id="play-skip" class="gate-skip">Continue without</button>
+        </div>
+      </div>
+      <div id="fs-help" hidden>
+        <div class="fs-help-card" role="dialog" aria-modal="true" aria-labelledby="fs-help-title">
+          <div class="share-illo" aria-hidden="true">
+            <svg viewBox="0 0 52 68" fill="none">
+              <path d="M26 6v34" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>
+              <path d="M16 18L26 6l10 12" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M12 28.5H8a4 4 0 0 0-4 4v25a4 4 0 0 0 4 4h36a4 4 0 0 0 4-4v-25a4 4 0 0 0-4-4h-4" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <h2 id="fs-help-title">Full screen</h2>
+          <p id="fs-help-copy"></p>
+          <button type="button" id="fs-help-dismiss" class="primary">Got it</button>
+        </div>
+      </div>
+      <button type="button" id="reset-zoom" hidden>Reset zoom</button>
+      <div id="rotate-hint" hidden>
+        <p>Rotate your phone for the best view</p>
+        <button type="button" id="rotate-dismiss" aria-label="Dismiss">×</button>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

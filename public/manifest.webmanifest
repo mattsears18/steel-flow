@@ -1,0 +1,15 @@
+{
+  "name": "Steel Flow",
+  "short_name": "Steel Flow",
+  "description": "Fabricate, ship and erect a steel frame. Find the bottleneck between the mill order and top-out.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#131518",
+  "theme_color": "#131518",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

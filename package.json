@@ -1,0 +1,23 @@
+{
+  "name": "steel-flow",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5174",
+    "build": "tsc --noEmit && vite build --outDir site",
+    "preview": "vite preview --host 0.0.0.0 --port 5174 --outDir site",
+    "test": "vitest run",
+    "headless": "esbuild scripts/headless.ts --bundle --platform=node --format=esm --outfile=/tmp/sf-headless.mjs --log-level=warning && node /tmp/sf-headless.mjs"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.4",
+    "vitest": "^4.0.0"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}
